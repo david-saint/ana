@@ -14,6 +14,16 @@ const TWITTER_RATE_OPTS = {
   baseBackoffMs: 15000,
 } as const;
 
+class TwitterDiscontinuedError extends Error {}
+
+async function checkShutdown(response: Response) {
+  if (response.status !== 410) return;
+  const body = await response.json().catch(() => null);
+  if (body?.code === "service_discontinued") {
+    throw new TwitterDiscontinuedError("TwitterAPI.io discontinued service (HTTP 410)");
+  }
+}
+
 export const twitterSource: Source = {
   id: "twitter",
   displayName: "Twitter (X) AI Discovery",
@@ -33,6 +43,7 @@ export const twitterSource: Source = {
         }, TWITTER_RATE_OPTS);
         
         if (!response.ok) {
+          await checkShutdown(response);
           console.warn(`Failed to fetch tweets for ${account}: ${response.statusText}`);
           continue;
         }
@@ -71,6 +82,10 @@ export const twitterSource: Source = {
           });
         }
       } catch (err) {
+        if (err instanceof TwitterDiscontinuedError) {
+          if (items.length) return { items };
+          throw err;
+        }
         console.error(`Error fetching tweets for ${account}:`, err);
       }
     }
@@ -84,6 +99,7 @@ export const twitterSource: Source = {
         }, TWITTER_RATE_OPTS);
         
         if (!response.ok) {
+          await checkShutdown(response);
           console.warn(`Failed to fetch keyword ${keyword}: ${response.statusText}`);
           continue;
         }
@@ -122,6 +138,10 @@ export const twitterSource: Source = {
           });
         }
       } catch (err) {
+        if (err instanceof TwitterDiscontinuedError) {
+          if (items.length) return { items };
+          throw err;
+        }
         console.error(`Error searching keyword ${keyword}:`, err);
       }
     }
